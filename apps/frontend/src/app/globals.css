@@ -1,0 +1,231 @@
+@import "tailwindcss";
+
+/* ─── Matiks Brand Tokens (Exact App Color Grade) ────────────── */
+:root {
+  --background: #0a0b0e;
+  --surface: #14161c;
+  --surface-2: #1b1e26;
+  --surface-3: #232733;
+  --foreground: #ffffff;
+  --muted: #8e95a5;
+  --muted-2: #585f70;
+  --border: #232631;
+  --border-2: #2d3240;
+
+  /* Matiks Signature Electric Lime */
+  --accent: #3bf67b;
+  --accent-hover: #32d96b;
+  --accent-glow: rgba(59, 246, 123, 0.45);
+  --accent-muted: rgba(59, 246, 123, 0.12);
+
+  /* Secondary Accents from screenshots */
+  --cyan: #22d3ee;
+  --cyan-glow: rgba(34, 211, 238, 0.45);
+  --purple: #8b5cf6;
+  --purple-glow: rgba(139, 92, 246, 0.35);
+  --orange: #fb923c;
+  --gold: #facc15;
+  --danger: #ef4444;
+  --danger-glow: rgba(239, 68, 68, 0.45);
+  --success: #3bf67b;
+  --success-glow: rgba(59, 246, 123, 0.5);
+}
+
+@theme {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-2: var(--muted-2);
+  --color-border: var(--border);
+  --color-border-2: var(--border-2);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-cyan: var(--cyan);
+  --color-purple: var(--purple);
+  --color-orange: var(--orange);
+  --color-gold: var(--gold);
+  --color-danger: var(--danger);
+  --color-success: var(--success);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+/* ─── Base Styles ────────────────────────────────────────────── */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  background: var(--background);
+  color: var(--foreground);
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  min-height: 100vh;
+}
+
+::selection {
+  background: rgba(59, 246, 123, 0.25);
+  color: #3bf67b;
+}
+
+/* Custom Sleek Scrollbar */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: #0a0b0e;
+}
+::-webkit-scrollbar-thumb {
+  background: #232631;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3bf67b;
+}
+
+/* ─── Keyframe Animations ────────────────────────────────────── */
+@keyframes shake {
+  10%, 90% { transform: translateX(-3px); }
+  20%, 80% { transform: translateX(5px); }
+  30%, 50%, 70% { transform: translateX(-8px); }
+  40%, 60% { transform: translateX(8px); }
+}
+
+@keyframes pulse-glow {
+  0%, 100% {
+    box-shadow: 0 0 16px -2px var(--accent-glow);
+  }
+  50% {
+    box-shadow: 0 0 32px 4px var(--accent-glow);
+  }
+}
+
+@keyframes laser-glow {
+  0%, 100% {
+    opacity: 0.8;
+    filter: drop-shadow(0 0 8px #3bf67b);
+  }
+  50% {
+    opacity: 1;
+    filter: drop-shadow(0 0 16px #3bf67b);
+  }
+}
+
+@keyframes victory-chroma {
+  0% {
+    text-shadow: 0 0 20px rgba(34, 211, 238, 0.7), 2px 2px 0px #22d3ee, -2px -2px 0px #3bf67b;
+  }
+  50% {
+    text-shadow: 0 0 35px rgba(59, 246, 123, 0.9), -3px 2px 0px #22d3ee, 3px -2px 0px #3bf67b;
+  }
+  100% {
+    text-shadow: 0 0 20px rgba(34, 211, 238, 0.7), 2px 2px 0px #22d3ee, -2px -2px 0px #3bf67b;
+  }
+}
+
+@keyframes banner-slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(-16px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes fade-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ─── Utility Classes ────────────────────────────────────────── */
+.animate-shake {
+  animation: shake 0.35s ease-in-out;
+}
+
+.animate-pulse-glow {
+  animation: pulse-glow 2s ease-in-out infinite;
+}
+
+.animate-laser {
+  animation: laser-glow 3s ease-in-out infinite;
+}
+
+.animate-victory {
+  animation: victory-chroma 3s ease-in-out infinite;
+}
+
+.animate-banner-in {
+  animation: banner-slide-in 0.35s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+.animate-fade-in-up {
+  animation: fade-in-up 0.4s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+/* Matiks Laser Line (Seen in Screenshots 1 & 2) */
+.matiks-laser-line {
+  height: 2px;
+  background: linear-gradient(90deg, transparent 0%, #3bf67b 20%, #3bf67b 80%, transparent 100%);
+  box-shadow: 0 0 14px 2px rgba(59, 246, 123, 0.8), 0 0 30px 4px rgba(59, 246, 123, 0.4);
+}
+
+/* Card Glow Effect */
+.card-hover {
+  transition: all 0.2s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+.card-hover:hover {
+  border-color: #2e3342;
+  transform: translateY(-2px);
+  box-shadow: 0 12px 30px -10px rgba(0, 0, 0, 0.7);
+}
+
+/* Neon Glow Button */
+.neon-btn {
+  background: var(--accent);
+  color: #000000;
+  font-weight: 700;
+  box-shadow: 0 0 24px -2px var(--accent-glow);
+  transition: all 0.2s ease;
+}
+.neon-btn:hover {
+  background: var(--accent-hover);
+  box-shadow: 0 0 34px 2px var(--accent-glow);
+  transform: translateY(-1px);
+}
+.neon-btn:active {
+  transform: translateY(0px) scale(0.98);
+}
+
+/* Neon Outline Button (Screenshot 4: "NEW GAME") */
+.neon-outline-btn {
+  background: #14161c;
+  color: var(--accent);
+  border: 1.5px solid var(--accent);
+  box-shadow: 0 0 18px -4px var(--accent-glow);
+  transition: all 0.2s ease;
+}
+.neon-outline-btn:hover {
+  background: var(--surface-2);
+  box-shadow: 0 0 28px 0px var(--accent-glow);
+  transform: translateY(-1px);
+}
