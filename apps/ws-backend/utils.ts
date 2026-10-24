@@ -1,34 +1,38 @@
 import type { Question, questionSign } from "./types";
 
 export const generateQuestions = (): Question[] => {
-  const sign = ["MINUS", "PLUS", "DIVIDE", "MULTIPLICATION"];
+  const signs: questionSign[] = ["PLUS", "MINUS", "MULTIPLICATION", "DIVIDE"];
   const questions: Question[] = [];
 
-  for (let i = 0; i <= 5; i++) {
-    const randonOperation1 = Math.floor(Math.random() * 10);
-    const randonOperation2 = Math.floor(Math.random() * 20);
+  for (let i = 0; i < 6; i++) {
+    const sign = signs[Math.floor(Math.random() * signs.length)]!;
+    let op1 = 0;
+    let op2 = 0;
+    let answer = 0;
 
-    const randomSign = sign[
-      Math.floor(Math.random() * sign.length)
-    ]! as questionSign;
-
-    let answer;
-
-    if (randomSign == "DIVIDE") {
-      answer = randonOperation1 / randonOperation2;
-    } else if (randomSign == "MINUS") {
-      answer = randonOperation1 - randonOperation2;
-    } else if (randomSign == "MULTIPLICATION") {
-      answer = randonOperation1 * randonOperation2;
+    if (sign === "DIVIDE") {
+      op2 = Math.floor(Math.random() * 8) + 2; // 2 to 9
+      answer = Math.floor(Math.random() * 10) + 1; // 1 to 10
+      op1 = op2 * answer;
+    } else if (sign === "MINUS") {
+      op1 = Math.floor(Math.random() * 50) + 10;
+      op2 = Math.floor(Math.random() * (op1 - 1)) + 1;
+      answer = op1 - op2;
+    } else if (sign === "MULTIPLICATION") {
+      op1 = Math.floor(Math.random() * 10) + 2; // 2 to 11
+      op2 = Math.floor(Math.random() * 9) + 2; // 2 to 10
+      answer = op1 * op2;
     } else {
-      answer = randonOperation1 + randonOperation2;
+      op1 = Math.floor(Math.random() * 45) + 5;
+      op2 = Math.floor(Math.random() * 45) + 5;
+      answer = op1 + op2;
     }
 
     questions.push({
       id: crypto.randomUUID(),
-      sign: randomSign,
-      operation1: randonOperation1,
-      operation2: randonOperation2,
+      sign,
+      operation1: op1,
+      operation2: op2,
       answer,
     });
   }

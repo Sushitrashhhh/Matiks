@@ -14,7 +14,8 @@ export default function GamePage() {
   const { gameId } = useParams<{ gameId: string }>();
   const router = useRouter();
   const { user, status: authStatus } = useAuth();
-  const { currentQuestion, submitAnswer, playGame } = useGameSocket();
+  const { currentQuestion, submitAnswer, playGame, opponent, opponentSolved, resetGame } =
+    useGameSocket();
 
   const [answer, setAnswer] = useState("");
   const [solved, setSolved] = useState(0);
@@ -104,6 +105,7 @@ export default function GamePage() {
 
   const minutes = String(Math.floor(elapsed / 60)).padStart(2, "0");
   const seconds = String(elapsed % 60).padStart(2, "0");
+  const opponentDisplayName = opponent?.name ?? "Opponent";
 
   return (
     <div className="relative flex min-h-screen flex-col bg-background text-foreground overflow-x-hidden select-none">
@@ -116,17 +118,19 @@ export default function GamePage() {
         {isGameOver ? (
           <VictoryView
             score={Math.max(solved, 1) * 18}
-            opponentScore={Math.max(solved - 2, 0) * 12}
-            opponentName="Opponent"
+            opponentScore={opponentSolved * 18}
+            opponentName={opponentDisplayName}
             rating={user?.rating?.rating ? user.rating.rating + 5 : 1637}
             ratingDelta={5}
             xp={3209}
             xpDelta={10}
             onRematch={() => {
               setIsGameOver(false);
+              setSolved(0);
               playGame();
             }}
             onNewGame={() => {
+              resetGame();
               router.push("/dashboard");
             }}
           />
@@ -156,12 +160,14 @@ export default function GamePage() {
               {/* Player 2 (Opponent) */}
               <div className="flex items-center gap-2.5">
                 <div className="text-right">
-                  <p className="text-xs font-mono font-bold text-muted">Opponent</p>
+                  <p className="text-xs font-mono font-bold text-muted truncate max-w-[90px]">
+                    {opponentDisplayName}
+                  </p>
                   <span className="inline-flex items-center justify-center rounded-md bg-surface-3 px-2 py-0.5 text-[11px] font-mono font-black text-muted">
-                    {Math.max(0, solved - 1)}
+                    {opponentSolved}
                   </span>
                 </div>
-                <Avatar name="Opponent" className="h-9 w-9 text-[10px] border-border-2" ring={false} />
+                <Avatar name={opponentDisplayName} className="h-9 w-9 text-[10px] border-border-2" ring={false} />
               </div>
             </div>
 

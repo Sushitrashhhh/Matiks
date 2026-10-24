@@ -3,12 +3,12 @@
 import { createContext, useContext, useEffect, useCallback, useState, useRef } from "react";
 import { useAuth } from "./AuthContext";
 import { useRouter } from "next/navigation";
-import type { OnlineUser, OnlineUserEntry, ServerMessage, WsQuestion } from "@/types/ws";
+import type { OnlineUser, ServerMessage, WsQuestion } from "@/types/ws";
 
 const WS_URL = process.env.NEXT_PUBLIC_WS_URL ?? "ws://localhost:8080";
 
-type ConnectionStatus = "idle"|"connecting" | "connected" | "disconnected";
-type CurrentQuestion = { gameId: string; question: WsQuestion } | null;
+type ConnectionStatus = "idle" | "connecting" | "connected" | "disconnected";
+type CurrentQuestion = { gameId: string; question: WsQuestion | null } | null;
 
 type GameSocketContextValue = {
   status: ConnectionStatus;
@@ -16,12 +16,16 @@ type GameSocketContextValue = {
   pendingGameRequest: { gameId: string } | null;
   isSearching: boolean;
   currentQuestion: CurrentQuestion;
+  opponent: { id: string; name: string } | null;
+  opponentSolved: number;
   playGame: () => void;
   dismissGameRequest: () => void;
   submitAnswer: (gameId: string, questionId: string, answer: number) => void;
+  resetGame: () => void;
 };
 
 const GameSocketContext = createContext<GameSocketContextValue | null>(null);
+
 export function GameSocketProvider({ children }: { children: React.ReactNode }) {
   const { token, user, status: authStatus } = useAuth();
   const router = useRouter();
@@ -32,6 +36,8 @@ export function GameSocketProvider({ children }: { children: React.ReactNode }) 
   const [pendingGameRequest, setPendingGameRequest] = useState<{ gameId: string } | null>(null);
   const [isSearching, setIsSearching] = useState(false);
   const [currentQuestion, setCurrentQuestion] = useState<CurrentQuestion>(null);
+  const [opponent, setOpponent] = useState<{ id: string; name: string } | null>(null);
+  const [opponentSolved, setOpponentSolved] = useState(0);
 
   useEffect(() => {
     if (authStatus !== "authenticated" || !token || !user) {
@@ -78,13 +84,29 @@ export function GameSocketProvider({ children }: { children: React.ReactNode }) 
       }
 
       if (message.type === "QUESTION") {
-        const {gameId, question} = message.payload;
-        setCurrentQuestion({gameId,question})
+        const { gameId, question, opponent: opp } = message.payload;
+        setCurrentQuestion({ gameId, question });
+        if (opp) {
+          setOpponent(opp);
+        }
         setIsSearching(false);
         setPendingGameRequest(null);
         if (!knownGameIds.current.has(gameId)) {
           knownGameIds.current.add(gameId);
-          router.push(`/game/${gameId}`);  
+          setOpponentSolved(0);
+          router.push(`/game/${gameId}`);
+        }
+        return;
+      }
+
+      if (message.type === "OPPONENT_PROGRESS") {
+        setOpponentSolved(message.payload.opponentSolved);
+        if (message.payload.opponentName) {
+          setOpponent((prev) =>
+            prev
+              ? { ...prev, name: message.payload.opponentName! }
+              : { id: "", name: message.payload.opponentName! }
+          );
         }
         return;
       }
@@ -94,7 +116,7 @@ export function GameSocketProvider({ children }: { children: React.ReactNode }) 
       ws.close();
       wsRef.current = null;
     };
-  }, [authStatus, token, user]);
+  }, [authStatus, token, user, router]);
 
   const playGame = useCallback(() => {
     if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
@@ -119,6 +141,12 @@ export function GameSocketProvider({ children }: { children: React.ReactNode }) 
     []
   );
 
+  const resetGame = useCallback(() => {
+    setCurrentQuestion(null);
+    setOpponent(null);
+    setOpponentSolved(0);
+  }, []);
+
   return (
     <GameSocketContext.Provider
       value={{
@@ -127,9 +155,12 @@ export function GameSocketProvider({ children }: { children: React.ReactNode }) 
         pendingGameRequest,
         isSearching,
         currentQuestion,
+        opponent,
+        opponentSolved,
         playGame,
         dismissGameRequest,
         submitAnswer,
+        resetGame,
       }}
     >
       {children}

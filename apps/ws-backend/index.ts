@@ -4,85 +4,136 @@ import { verify, type JwtPayload } from "jsonwebtoken";
 import type { Game, Question, User } from "./types";
 import { generateQuestions } from "./utils";
 
-const wss = new WebSocketServer({ port: 8080 });
-const JWT_SECRET = process.env.JWT_SECRET!;
+const PORT = Number(process.env.PORT) || 8080;
+const JWT_SECRET = process.env.JWT_SECRET || "supersecret";
+
+const wss = new WebSocketServer({ port: PORT });
+console.log(`WebSocket server started on port ${PORT}`);
 
 const onlineUsers: Map<string, User> = new Map();
 const games: Map<string, Game> = new Map();
-const currentQuestions: Map<string, number> = new Map();
+const userQuestionProgress: Map<string, number> = new Map();
 const allQuestions: Map<string, Question[]> = new Map();
 
-type ExtendedWs = WebSocket & { userId: string };
+type ExtendedWs = WebSocket & { userId?: string };
+
+const broadcastOnlineUsers = () => {
+  const userList = Array.from(onlineUsers.entries()).map(([id, u]) => [
+    id,
+    { id: u.id, name: u.name },
+  ]);
+
+  const message = JSON.stringify({
+    type: "ONLINE_USERS",
+    payload: {
+      user: userList,
+    },
+  });
+
+  wss.clients.forEach((client) => {
+    if (client.readyState === WebSocket.OPEN) {
+      client.send(message);
+    }
+  });
+};
 
 wss.on("connection", async (ws: ExtendedWs, req) => {
-  // https://url.com?token=
-  const token = req.url?.split("?token=")[1];
-
-  console.log("token", token);
+  const url = new URL(req.url ?? "", "http://localhost");
+  const token =
+    url.searchParams.get("token") ||
+    req.url?.split("token=")[1]?.split("&")[0];
 
   if (!token) {
     ws.close();
     return;
   }
 
-  console.log("token", token);
-
-  let decoded;
-
+  let decoded: JwtPayload;
   try {
     decoded = verify(token, JWT_SECRET) as JwtPayload;
   } catch (e) {
+    console.error("JWT verification failed:", e);
     ws.close();
     return;
   }
 
-  // priyankar, xyz
-  const user = await prisma.user.findUnique({
-    where: { id: decoded.userId },
-  });
+  let user;
+  try {
+    user = await prisma.user.findUnique({
+      where: { id: decoded.userId },
+    });
+  } catch (err) {
+    console.error("Error fetching user from database:", err);
+    ws.close();
+    return;
+  }
 
   if (!user) {
     ws.close();
     return;
   }
 
-  ws.userId = decoded.userId;
+  ws.userId = user.id;
 
-  onlineUsers.set(decoded.userId, {
+  onlineUsers.set(user.id, {
     name: user.username,
     ws,
     id: user.id,
   });
 
-  wss.clients.forEach((wsAll) => {
-    wsAll.send(
-      JSON.stringify({
-        type: "ONLINE_USERS",
-        payload: {
-          user: Array.from(onlineUsers),
-        },
-      }),
-    );
+  console.log(`User connected: ${user.username} (${user.id})`);
+  broadcastOnlineUsers();
+
+  ws.on("close", () => {
+    if (ws.userId) {
+      console.log(`User disconnected: ${ws.userId}`);
+      onlineUsers.delete(ws.userId);
+
+      // Clean up any pending games where this user was waiting
+      for (const [gameId, game] of games.entries()) {
+        if (game.adminId === ws.userId && game.status === "SEARCHING_FOR_PLAYER") {
+          games.delete(gameId);
+        }
+      }
+
+      broadcastOnlineUsers();
+    }
+  });
+
+  ws.on("error", (err) => {
+    console.error(`Socket error for ${ws.userId}:`, err);
   });
 
   ws.on("message", (event) => {
-    const parsedData = JSON.parse(event.toString());
+    let parsedData: any;
+    try {
+      parsedData = JSON.parse(event.toString());
+    } catch {
+      return;
+    }
 
-    if (parsedData.type == "PLAY_GAME") {
-      const {} = parsedData.payload;
-
+    if (parsedData.type === "PLAY_GAME") {
       let runningGame: Game | null = null;
 
+      // Find an available game created by someone else
       for (const [gameId, game] of games.entries()) {
-        if (game.status == "SEARCHING_FOR_PLAYER") {
+        if (game.status === "SEARCHING_FOR_PLAYER" && game.adminId !== user.id) {
           runningGame = game;
           break;
         }
       }
 
+      // If no game waiting, check if user is already waiting
       if (!runningGame) {
-        const gameId = crypto.randomUUID();
+        for (const game of games.values()) {
+          if (game.status === "SEARCHING_FOR_PLAYER" && game.adminId === user.id) {
+            game.members[0] = { id: user.id, name: user.username, ws };
+            return;
+          }
+        }
 
+        // Create a new match queue
+        const gameId = crypto.randomUUID();
         games.set(gameId, {
           id: gameId,
           members: [
@@ -98,22 +149,24 @@ wss.on("connection", async (ws: ExtendedWs, req) => {
           answers: [],
         });
 
+        // Broadcast GAME_REQUEST invitation to other online users
         wss.clients.forEach((wsAll) => {
-          if (wsAll == ws) return;
-
-          wsAll.send(
-            JSON.stringify({
-              type: "GAME_REQUEST",
-              payload: { gameId },
-            }),
-          );
+          if (wsAll === ws) return;
+          if (wsAll.readyState === WebSocket.OPEN) {
+            wsAll.send(
+              JSON.stringify({
+                type: "GAME_REQUEST",
+                payload: { gameId },
+              }),
+            );
+          }
         });
 
         return;
       }
 
+      // Match found!
       const currentGameFetched = games.get(runningGame.id)!;
-
       currentGameFetched.members.push({
         id: user.id,
         name: user.username,
@@ -121,90 +174,90 @@ wss.on("connection", async (ws: ExtendedWs, req) => {
       });
 
       const questions = generateQuestions();
-
       currentGameFetched.questions = questions;
-
       allQuestions.set(runningGame.id, questions);
-
       currentGameFetched.status = "RUNNING";
-
       games.set(currentGameFetched.id, currentGameFetched);
 
       const firstQuestion = currentGameFetched.questions[0]!;
 
-      const key = `g:${currentGameFetched.id}-u:${user.id}-q:${firstQuestion.id}`;
+      // Initialize progress for all members
+      for (const mem of currentGameFetched.members) {
+        userQuestionProgress.set(`${runningGame.id}:${mem.id}`, 0);
+        const opponent = currentGameFetched.members.find((m) => m.id !== mem.id);
 
-      console.log("key", key);
-
-      currentQuestions.set(key, 0);
-
-      currentGameFetched.members.forEach((mem) =>
-        mem.ws.send(
-          JSON.stringify({
-            type: "QUESTION",
-            payload: {
-              gameId: runningGame.id,
-              question: firstQuestion,
-            },
-          }),
-        ),
-      );
+        if (mem.ws.readyState === WebSocket.OPEN) {
+          mem.ws.send(
+            JSON.stringify({
+              type: "QUESTION",
+              payload: {
+                gameId: runningGame.id,
+                question: firstQuestion,
+                opponent: opponent ? { id: opponent.id, name: opponent.name } : undefined,
+              },
+            }),
+          );
+        }
+      }
     }
 
-    if (parsedData.type == "SUBMIT_ANSWER") {
+    if (parsedData.type === "SUBMIT_ANSWER") {
       const { gameId, questionId, answer } = parsedData.payload;
 
       const existingGame = games.get(gameId);
-
       if (!existingGame) {
-        ws.close();
         return;
       }
 
       const existingQuestion = existingGame.questions.find(
-        (qs) => qs.id == questionId,
+        (qs) => qs.id === questionId,
       );
 
       if (!existingQuestion) {
-        ws.close();
         return;
       }
 
-      const filteredAnswers = existingGame.answers.filter((exGm) => {
-        exGm.questionId !== questionId;
-      });
-
-      filteredAnswers.push({
-        id: crypto.randomUUID(),
-        answer,
-        questionId,
-      });
-
-      if (answer !== existingQuestion.answer) {
+      // Compare numeric answer
+      if (Number(answer) !== existingQuestion.answer) {
         return;
       }
 
-      const key = `g:${existingGame.id}-u:${user.id}-q:${existingQuestion.id}`;
-      console.log("key", key);
-      const currentQuestionIndex = currentQuestions.get(key) ?? 0;
-      const storedQuestions = allQuestions.get(existingGame.id)!;
+      const userKey = `${existingGame.id}:${user.id}`;
+      const currentIndex = userQuestionProgress.get(userKey) ?? 0;
+      const nextIndex = currentIndex + 1;
+      userQuestionProgress.set(userKey, nextIndex);
 
-      console.log("storedQuestions", storedQuestions);
+      const storedQuestions = allQuestions.get(existingGame.id) || existingGame.questions;
+      const nextQuestion = storedQuestions[nextIndex] ?? null;
 
-      const nextQuestion = storedQuestions[currentQuestionIndex + 1];
-      console.log("next question", nextQuestion);
-      console.log("index", currentQuestionIndex);
-      currentQuestions.set(key, currentQuestionIndex + 1);
+      // Send next question to this user
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(
+          JSON.stringify({
+            type: "QUESTION",
+            payload: {
+              gameId: existingGame.id,
+              question: nextQuestion,
+            },
+          }),
+        );
+      }
 
-      ws.send(
-        JSON.stringify({
-          type: "QUESTION",
-          payload: {
-            gameId: existingGame.id,
-            question: nextQuestion,
-          },
-        }),
-      );
+      // Broadcast progress update to opponent
+      existingGame.members.forEach((mem) => {
+        if (mem.id !== user.id && mem.ws.readyState === WebSocket.OPEN) {
+          mem.ws.send(
+            JSON.stringify({
+              type: "OPPONENT_PROGRESS",
+              payload: {
+                gameId: existingGame.id,
+                opponentSolved: nextIndex,
+                opponentName: user.username,
+              },
+            }),
+          );
+        }
+      });
     }
   });
 });
