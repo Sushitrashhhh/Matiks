@@ -1,6 +1,6 @@
 import type { AuthUser } from "@/types/auth";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "https://localhost:4000/api/v1";
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api/v1";
 
 export class ApiError extends Error {
     status: number;
@@ -23,8 +23,8 @@ async function request<T>(path: string,  options: RequestInit = {}): Promise<T> 
     const body = await res.json().catch(() => null);
 
     if (!res.ok) {
-        const message = (body as {error?: string})?.error ?? "An unexpected error occurred"
-        throw new ApiError(message, res.status)
+        const message = (body as { error?: string; message?: string })?.error ?? (body as { error?: string; message?: string })?.message ?? "An unexpected error occurred";
+        throw new ApiError(message, res.status);
     }
 
     return body as T;
@@ -38,16 +38,18 @@ export function apiRegister(email: string, password: string) {
 }
 
 export async function apiLogin(email: string, password: string) {
-    return request<{ token: string }>(`/auth/login`, {
+    const res = await request<{ token?: string; data?: { token: string } }>(`/auth/login`, {
     method: "POST",
     body: JSON.stringify({ email, password }),
   });
+  return { token: res.data?.token ?? res.token ?? "" };
 }
 
 export async function apiMe(token: string) {
-  const res = await request<{ message: string; data: { user: AuthUser } }>("/auth/me", {
+  const res = await request<{ message: string; data: AuthUser | { user: AuthUser } }>("/auth/me", {
     method: "POST",
     headers: { Authorization: `Bearer ${token}` },
   });
-  return res.data.user;
+  const data = res.data as any;
+  return (data?.user ?? data) as AuthUser;
 }
