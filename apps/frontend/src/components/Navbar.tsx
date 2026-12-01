@@ -24,24 +24,21 @@ export function Navbar() {
 
         {user && (
           <div className="flex items-center gap-2 sm:gap-4">
-            {/* Middle Stats Cluster (from Screenshot 1) */}
+            {/* Stats cluster */}
             <div className="hidden md:flex items-center gap-2">
-              {/* Gems */}
-              <div className="flex items-center gap-1.5 rounded-full border border-border bg-surface-2 px-3 py-1 text-xs font-mono font-bold text-accent">
-                <span className="h-2 w-2 rounded-full bg-accent" />
-                <span>150</span>
+              <div
+                title="Wins"
+                className="flex items-center gap-1.5 rounded-full border border-border bg-surface-2 px-3 py-1 text-xs font-mono font-bold text-accent"
+              >
+                <span>⚔️</span>
+                <span>{user.stats.wins}W</span>
               </div>
-
-              {/* Flame streak */}
-              <div className="flex items-center gap-1.5 rounded-full border border-border bg-surface-2 px-3 py-1 text-xs font-mono font-bold text-orange">
-                <span>🔥</span>
-                <span>19</span>
-              </div>
-
-              {/* Rating Coins */}
-              <div className="flex items-center gap-1.5 rounded-full border border-border bg-surface-2 px-3 py-1 text-xs font-mono font-bold text-gold">
+              <div
+                title="Global rank"
+                className="flex items-center gap-1.5 rounded-full border border-border bg-surface-2 px-3 py-1 text-xs font-mono font-bold text-gold"
+              >
                 <span>🏆</span>
-                <span>{user.rating?.rating ?? 1200}</span>
+                <span>#{user.stats.rank}</span>
               </div>
             </div>
 
@@ -49,7 +46,7 @@ export function Navbar() {
             <div className="flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1 text-xs font-mono text-muted">
               <StatusDot active={isConnected} />
               <span className="hidden sm:inline">
-                {isConnected ? "LIVE" : "CONNECTING..."}
+                {isConnected ? "LIVE" : status === "disconnected" ? "OFFLINE" : "CONNECTING..."}
               </span>
             </div>
 
@@ -61,7 +58,7 @@ export function Navbar() {
                   {user.username}
                 </p>
                 <p className="mt-0.5 text-[10px] font-mono text-accent">
-                  {user.rating?.rating ?? 1200} ELO
+                  {user.rating} ELO
                 </p>
               </div>
             </div>

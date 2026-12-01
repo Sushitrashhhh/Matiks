@@ -1,55 +1,63 @@
-import type { AuthUser } from "@/types/auth";
+import type { AuthUser, LeaderboardEntry } from "@/types/auth";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api/v1";
 
 export class ApiError extends Error {
-    status: number;
+  status: number;
 
-    constructor(message: string, status: number) {
-        super(message);
-        this.status = status;
-    }
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
 }
 
-async function request<T>(path: string,  options: RequestInit = {}): Promise<T> {
-    const res = await fetch(`${API_URL}${path}`, {
-        ...options,
-        headers:{
-            "Content-Type": "application/json",
-            ...options.headers,      
-        },
+type Envelope<T> = { message: string; data: T };
+
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, {
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
+  } catch {
+    throw new ApiError("Can't reach the server. Is the API running?", 0);
+  }
 
-    const body = await res.json().catch(() => null);
+  const body = (await res.json().catch(() => null)) as Partial<Envelope<T>> | null;
 
-    if (!res.ok) {
-        const message = (body as { error?: string; message?: string })?.error ?? (body as { error?: string; message?: string })?.message ?? "An unexpected error occurred";
-        throw new ApiError(message, res.status);
-    }
+  if (!res.ok) {
+    throw new ApiError(body?.message ?? "An unexpected error occurred", res.status);
+  }
 
-    return body as T;
+  return body?.data as T;
 }
+
+type AuthPayload = { token: string; user: { id: string; email: string; username: string } };
 
 export function apiRegister(email: string, password: string) {
-    return request<{ message: string }>("/auth/register", {
+  return request<AuthPayload>("/auth/register", {
     method: "POST",
     body: JSON.stringify({ email, password }),
   });
 }
 
-export async function apiLogin(email: string, password: string) {
-    const res = await request<{ token?: string; data?: { token: string } }>(`/auth/login`, {
+export function apiLogin(email: string, password: string) {
+  return request<AuthPayload>("/auth/login", {
     method: "POST",
     body: JSON.stringify({ email, password }),
   });
-  return { token: res.data?.token ?? res.token ?? "" };
 }
 
-export async function apiMe(token: string) {
-  const res = await request<{ message: string; data: AuthUser | { user: AuthUser } }>("/auth/me", {
-    method: "POST",
+export function apiMe(token: string) {
+  return request<AuthUser>("/auth/me", {
     headers: { Authorization: `Bearer ${token}` },
   });
-  const data = res.data as any;
-  return (data?.user ?? data) as AuthUser;
+}
+
+export function apiLeaderboard(limit = 10) {
+  return request<LeaderboardEntry[]>(`/leaderboard?limit=${limit}`);
 }

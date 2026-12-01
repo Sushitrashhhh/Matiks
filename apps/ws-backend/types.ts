@@ -1,35 +1,50 @@
-import type { WebSocket } from "ws";
+import type { GameEndReason, PublicQuestion } from "@repo/common";
 
-export type User = {
-  id: string;
-  name: string;
-  ws: WebSocket;
-};
+export type Question = PublicQuestion & { answer: number };
 
-export type questionSign = "PLUS" | "MINUS" | "MULTIPLICATION" | "DIVIDE";
+export type Player = { id: string; name: string };
 
-export interface Question {
-  id: string;
-  operation1: number;
-  operation2: number;
-  sign: questionSign;
-  answer: number;
-}
-
-export interface Answer {
-  id: string;
-  answer: number;
+export type SubmittedAnswer = {
   questionId: string;
-  userId?: string;
-}
-
-export type GameStatus = "SEARCHING_FOR_PLAYER" | "RUNNING" | "ENDED";
-
-export type Game = {
-  id: string;
-  members: User[];
-  adminId: string;
-  status: GameStatus;
-  questions: Question[];
-  answers: Answer[];
+  userId: string;
+  answer: number;
+  createdAt: Date;
 };
+
+export type PendingGame = {
+  id: string;
+  adminId: string;
+  /** Set for a direct challenge; only this user may accept. */
+  targetUserId?: string;
+  /** Users who were notified, so they can be told when the request goes away. */
+  notified: Set<string>;
+};
+
+export type RunningGame = {
+  id: string;
+  members: [Player, Player];
+  questions: Question[];
+  progress: Map<string, number>;
+  cooldownUntil: Map<string, number>;
+  answers: SubmittedAnswer[];
+  startedAt: Date;
+  endsAt: number;
+  timer: ReturnType<typeof setTimeout> | null;
+  ended: boolean;
+};
+
+export type FinishedGame = {
+  id: string;
+  members: [Player, Player];
+  questions: Question[];
+  answers: SubmittedAnswer[];
+  scores: Record<string, number>;
+  /** userId of the winner, or null for a draw. */
+  winnerId: string | null;
+  reason: GameEndReason;
+  startedAt: Date;
+  endedAt: Date;
+  durationMs: number;
+};
+
+export type RatingUpdate = Record<string, { rating: number; delta: number }>;
