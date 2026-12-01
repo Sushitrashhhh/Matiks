@@ -1,41 +1,44 @@
-import type { Question, questionSign } from "./types";
+import { QUESTIONS_PER_GAME, type PublicQuestion, type QuestionSign } from "@repo/common";
+import type { Question } from "./types";
 
-export const generateQuestions = (): Question[] => {
-  const signs: questionSign[] = ["PLUS", "MINUS", "MULTIPLICATION", "DIVIDE"];
-  const questions: Question[] = [];
+const SIGNS: QuestionSign[] = ["ADD", "SUBTRACT", "MULTIPLY", "DIVIDE"];
 
-  for (let i = 0; i < 6; i++) {
-    const sign = signs[Math.floor(Math.random() * signs.length)]!;
-    let op1 = 0;
-    let op2 = 0;
-    let answer = 0;
+const randInt = (min: number, max: number) => Math.floor(Math.random() * (max - min + 1)) + min;
 
-    if (sign === "DIVIDE") {
-      op2 = Math.floor(Math.random() * 8) + 2; // 2 to 9
-      answer = Math.floor(Math.random() * 10) + 1; // 1 to 10
-      op1 = op2 * answer;
-    } else if (sign === "MINUS") {
-      op1 = Math.floor(Math.random() * 50) + 10;
-      op2 = Math.floor(Math.random() * (op1 - 1)) + 1;
-      answer = op1 - op2;
-    } else if (sign === "MULTIPLICATION") {
-      op1 = Math.floor(Math.random() * 10) + 2; // 2 to 11
-      op2 = Math.floor(Math.random() * 9) + 2; // 2 to 10
-      answer = op1 * op2;
-    } else {
-      op1 = Math.floor(Math.random() * 45) + 5;
-      op2 = Math.floor(Math.random() * 45) + 5;
-      answer = op1 + op2;
-    }
+export const generateQuestion = (): Question => {
+  const sign = SIGNS[randInt(0, SIGNS.length - 1)]!;
+  let operation1: number;
+  let operation2: number;
+  let answer: number;
 
-    questions.push({
-      id: crypto.randomUUID(),
-      sign,
-      operation1: op1,
-      operation2: op2,
-      answer,
-    });
+  switch (sign) {
+    case "DIVIDE":
+      operation2 = randInt(2, 9);
+      answer = randInt(1, 10);
+      operation1 = operation2 * answer;
+      break;
+    case "SUBTRACT":
+      operation1 = randInt(10, 59);
+      operation2 = randInt(1, operation1 - 1);
+      answer = operation1 - operation2;
+      break;
+    case "MULTIPLY":
+      operation1 = randInt(2, 11);
+      operation2 = randInt(2, 10);
+      answer = operation1 * operation2;
+      break;
+    case "ADD":
+      operation1 = randInt(5, 49);
+      operation2 = randInt(5, 49);
+      answer = operation1 + operation2;
+      break;
   }
 
-  return questions;
+  return { id: crypto.randomUUID(), sign, operation1, operation2, answer };
 };
+
+export const generateQuestions = (count = QUESTIONS_PER_GAME): Question[] =>
+  Array.from({ length: count }, generateQuestion);
+
+/** Strip the answer so it never reaches the client. */
+export const toPublicQuestion = ({ answer: _answer, ...rest }: Question): PublicQuestion => rest;

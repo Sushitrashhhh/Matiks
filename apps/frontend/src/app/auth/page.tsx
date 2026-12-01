@@ -112,7 +112,7 @@ function AuthForm() {
         {/* Form */}
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <Input
-            label="Email or Username"
+            label="Email"
             type="email"
             required
             autoComplete="email"
@@ -125,7 +125,7 @@ function AuthForm() {
             label="Password"
             type="password"
             required
-            minLength={3}
+            minLength={mode === "register" ? 6 : 1}
             autoComplete={mode === "login" ? "current-password" : "new-password"}
             value={password}
             onChange={(e) => setPassword(e.target.value)}

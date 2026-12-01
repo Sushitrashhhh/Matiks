@@ -6,7 +6,10 @@
     "dev": "turbo run dev",
     "lint": "turbo run lint",
     "format": "prettier --write \"**/*.{ts,tsx,md}\"",
-    "check-types": "turbo run check-types"
+    "check-types": "turbo run check-types",
+    "test": "turbo run test",
+    "db:generate": "bun --cwd packages/db run generate",
+    "db:push": "bun --cwd packages/db run db:push"
   },
   "devDependencies": {
     "prettier": "3.9.6",

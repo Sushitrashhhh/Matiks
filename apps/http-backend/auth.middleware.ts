@@ -1,7 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 import { verify } from "jsonwebtoken";
-
-const JWT_SECRET = process.env.JWT_SECRET || "supersecret";
+import { JWT_SECRET } from "./lib/config";
 
 declare global {
   namespace Express {
@@ -13,21 +12,18 @@ declare global {
 
 export const authMiddleware = (req: Request, res: Response, next: NextFunction) => {
   const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    return res.status(401).json({ message: "Unauthorized: Missing or malformed token" });
-  }
+  const token = authHeader?.startsWith("Bearer ") ? authHeader.slice(7).trim() : null;
 
-  const token = authHeader.split(" ")[1];
   if (!token) {
-    return res.status(401).json({ message: "Unauthorized: Token missing" });
+    return res.status(401).json({ message: "Unauthorized: missing or malformed token" });
   }
 
   try {
-    const decoded = verify(token, JWT_SECRET) as { userId: string; email: string };
-    
+    const decoded = verify(token, JWT_SECRET) as { userId?: string };
+    if (!decoded.userId) throw new Error("Token has no userId");
     req.userId = decoded.userId;
     next();
-  } catch (error) {
-    return res.status(401).json({ message: "Unauthorized: Invalid or expired token" });
+  } catch {
+    return res.status(401).json({ message: "Unauthorized: invalid or expired token" });
   }
 };

@@ -1,171 +1,351 @@
 "use client";
 
-import { createContext, useContext, useEffect, useCallback, useState, useRef } from "react";
-import { useAuth } from "./AuthContext";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useRouter } from "next/navigation";
-import type { OnlineUser, ServerMessage, WsQuestion } from "@/types/ws";
+import { useAuth } from "./AuthContext";
+import type {
+  ClientMessage,
+  GameEndReason,
+  GameResult,
+  OnlineUser,
+  PublicQuestion,
+  ServerMessage,
+} from "@/types/ws";
 
 const WS_URL = process.env.NEXT_PUBLIC_WS_URL ?? "ws://localhost:8080";
+const MAX_RECONNECT_DELAY_MS = 10_000;
 
 type ConnectionStatus = "idle" | "connecting" | "connected" | "disconnected";
-type CurrentQuestion = { gameId: string; question: WsQuestion | null } | null;
+
+export type GameRequest = {
+  gameId: string;
+  from: { id: string; name: string };
+  direct: boolean;
+};
+
+export type GameOver = {
+  gameId: string;
+  result: GameResult;
+  reason: GameEndReason;
+  yourScore: number;
+  opponentScore: number;
+  opponentName: string;
+  rating: number | null;
+  ratingDelta: number | null;
+};
+
+export type ActiveGame = {
+  gameId: string;
+  opponent: { id: string; name: string };
+  totalQuestions: number;
+  endsAt: number;
+  question: PublicQuestion | null;
+  questionIndex: number;
+  solved: number;
+  opponentSolved: number;
+  /** Bumped on every server verdict so the UI can animate it. */
+  lastResult: { correct: boolean; at: number } | null;
+};
 
 type GameSocketContextValue = {
   status: ConnectionStatus;
   onlineUsers: OnlineUser[];
-  pendingGameRequest: { gameId: string } | null;
-  isSearching: boolean;
-  currentQuestion: CurrentQuestion;
-  opponent: { id: string; name: string } | null;
-  opponentSolved: number;
-  playGame: () => void;
-  dismissGameRequest: () => void;
-  submitAnswer: (gameId: string, questionId: string, answer: number) => void;
+  gameRequests: GameRequest[];
+  /** Set while we're waiting for an opponent; targetUserId for direct challenges. */
+  searching: { gameId: string; targetUserId?: string } | null;
+  game: ActiveGame | null;
+  gameOver: GameOver | null;
+  lastError: string | null;
+  playGame: (targetUserId?: string) => void;
+  acceptGame: (gameId: string) => void;
+  dismissGameRequest: (gameId: string) => void;
+  cancelSearch: () => void;
+  submitAnswer: (answer: number) => void;
+  leaveGame: () => void;
   resetGame: () => void;
+  clearError: () => void;
 };
 
 const GameSocketContext = createContext<GameSocketContextValue | null>(null);
 
 export function GameSocketProvider({ children }: { children: React.ReactNode }) {
-  const { token, user, status: authStatus } = useAuth();
+  const { token, user, status: authStatus, refreshUser } = useAuth();
+  const userId = user?.id;
   const router = useRouter();
   const wsRef = useRef<WebSocket | null>(null);
-  const knownGameIds = useRef<Set<string>>(new Set());
+
   const [status, setStatus] = useState<ConnectionStatus>("idle");
   const [onlineUsers, setOnlineUsers] = useState<OnlineUser[]>([]);
-  const [pendingGameRequest, setPendingGameRequest] = useState<{ gameId: string } | null>(null);
-  const [isSearching, setIsSearching] = useState(false);
-  const [currentQuestion, setCurrentQuestion] = useState<CurrentQuestion>(null);
-  const [opponent, setOpponent] = useState<{ id: string; name: string } | null>(null);
-  const [opponentSolved, setOpponentSolved] = useState(0);
+  const [gameRequests, setGameRequests] = useState<GameRequest[]>([]);
+  const [searching, setSearching] = useState<GameSocketContextValue["searching"]>(null);
+  const [game, setGame] = useState<ActiveGame | null>(null);
+  const [gameOver, setGameOver] = useState<GameOver | null>(null);
+  const [lastError, setLastError] = useState<string | null>(null);
+
+  // Keep the latest callbacks reachable from the long-lived socket handler.
+  const handlersRef = useRef({ router, refreshUser });
+  useEffect(() => {
+    handlersRef.current = { router, refreshUser };
+  }, [router, refreshUser]);
 
   useEffect(() => {
-    if (authStatus !== "authenticated" || !token || !user) {
+    if (authStatus !== "authenticated" || !token || !userId) {
+      setStatus("idle");
       return;
     }
 
-    setStatus("connecting");
-    const ws = new WebSocket(`${WS_URL}?token=${token}`);
-    wsRef.current = ws;
+    let disposed = false;
+    let attempt = 0;
+    let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
 
-    ws.onopen = () => {
-      setStatus("connected");
-    };
+    const handleMessage = (message: ServerMessage) => {
+      switch (message.type) {
+        case "ONLINE_USERS":
+          setOnlineUsers(message.payload.users.filter((u) => u.id !== userId));
+          return;
 
-    ws.onclose = () => {
-      setStatus("disconnected");
-    };
+        case "GAME_REQUEST":
+          setGameRequests((prev) => [
+            ...prev.filter((r) => r.gameId !== message.payload.gameId),
+            message.payload,
+          ]);
+          return;
 
-    ws.onerror = () => {
-      setStatus("disconnected");
-    };
+        case "GAME_REQUEST_CANCELLED":
+          setGameRequests((prev) => prev.filter((r) => r.gameId !== message.payload.gameId));
+          return;
 
-    ws.onmessage = (event) => {
-      let message: ServerMessage;
-      try {
-        message = JSON.parse(event.data);
-      } catch {
-        return;
-      }
+        case "SEARCHING":
+          setSearching(message.payload);
+          return;
 
-      if (message.type === "ONLINE_USERS") {
-        const entries = message.payload.user;
-        setOnlineUsers(
-          entries
-            .filter(([id]) => id !== user.id)
-            .map(([id, val]) => ({ id, name: val.name }))
-        );
-        return;
-      }
+        case "SEARCH_CANCELLED":
+          setSearching(null);
+          return;
 
-      if (message.type === "GAME_REQUEST") {
-        setPendingGameRequest({ gameId: message.payload.gameId });
-        return;
-      }
-
-      if (message.type === "QUESTION") {
-        const { gameId, question, opponent: opp } = message.payload;
-        setCurrentQuestion({ gameId, question });
-        if (opp) {
-          setOpponent(opp);
-        }
-        setIsSearching(false);
-        setPendingGameRequest(null);
-        if (!knownGameIds.current.has(gameId)) {
-          knownGameIds.current.add(gameId);
-          setOpponentSolved(0);
-          router.push(`/game/${gameId}`);
-        }
-        return;
-      }
-
-      if (message.type === "OPPONENT_PROGRESS") {
-        setOpponentSolved(message.payload.opponentSolved);
-        if (message.payload.opponentName) {
-          setOpponent((prev) =>
-            prev
-              ? { ...prev, name: message.payload.opponentName! }
-              : { id: "", name: message.payload.opponentName! }
+        case "GAME_START": {
+          const { gameId, opponent, totalQuestions, endsAt } = message.payload;
+          setSearching(null);
+          setGameRequests([]);
+          setGameOver(null);
+          setGame((prev) =>
+            prev?.gameId === gameId
+              ? { ...prev, opponent, totalQuestions, endsAt }
+              : {
+                  gameId,
+                  opponent,
+                  totalQuestions,
+                  endsAt,
+                  question: null,
+                  questionIndex: 0,
+                  solved: 0,
+                  opponentSolved: 0,
+                  lastResult: null,
+                },
           );
+          handlersRef.current.router.push(`/game/${gameId}`);
+          return;
         }
-        return;
+
+        case "QUESTION":
+          setGame((prev) =>
+            prev && prev.gameId === message.payload.gameId
+              ? {
+                  ...prev,
+                  question: message.payload.question,
+                  questionIndex: message.payload.index,
+                  solved: message.payload.index,
+                }
+              : prev,
+          );
+          return;
+
+        case "ANSWER_RESULT":
+          setGame((prev) =>
+            prev && prev.gameId === message.payload.gameId
+              ? {
+                  ...prev,
+                  solved: message.payload.solved,
+                  lastResult: { correct: message.payload.correct, at: Date.now() },
+                }
+              : prev,
+          );
+          return;
+
+        case "OPPONENT_PROGRESS":
+          setGame((prev) =>
+            prev && prev.gameId === message.payload.gameId
+              ? { ...prev, opponentSolved: message.payload.opponentSolved }
+              : prev,
+          );
+          return;
+
+        case "GAME_OVER":
+          setGameOver(message.payload);
+          setGame((prev) =>
+            prev && prev.gameId === message.payload.gameId
+              ? {
+                  ...prev,
+                  question: null,
+                  solved: message.payload.yourScore,
+                  opponentSolved: message.payload.opponentScore,
+                }
+              : prev,
+          );
+          void handlersRef.current.refreshUser();
+          return;
+
+        case "ERROR":
+          setLastError(message.payload.message);
+          return;
       }
     };
+
+    const connect = () => {
+      if (disposed) return;
+      setStatus("connecting");
+      const ws = new WebSocket(`${WS_URL}?token=${encodeURIComponent(token)}`);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        attempt = 0;
+        setStatus("connected");
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          handleMessage(JSON.parse(event.data) as ServerMessage);
+        } catch {
+          // Ignore malformed frames.
+        }
+      };
+
+      ws.onclose = (event) => {
+        if (wsRef.current === ws) wsRef.current = null;
+        setStatus("disconnected");
+        setSearching(null);
+        setGameRequests([]);
+        // 4000: replaced by another tab, 4001: bad token — don't fight either.
+        if (disposed || event.code === 4000 || event.code === 4001) return;
+        const delay = Math.min(1000 * 2 ** attempt, MAX_RECONNECT_DELAY_MS);
+        attempt += 1;
+        reconnectTimer = setTimeout(connect, delay);
+      };
+    };
+
+    connect();
 
     return () => {
-      ws.close();
+      disposed = true;
+      clearTimeout(reconnectTimer);
+      wsRef.current?.close();
       wsRef.current = null;
     };
-  }, [authStatus, token, user, router]);
+  }, [authStatus, token, userId]);
 
-  const playGame = useCallback(() => {
-    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
-    setIsSearching(true);
-    wsRef.current.send(JSON.stringify({ type: "PLAY_GAME", payload: {} }));
+  const send = useCallback((message: ClientMessage) => {
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      setLastError("Not connected to the arena. Reconnecting…");
+      return false;
+    }
+    ws.send(JSON.stringify(message));
+    return true;
   }, []);
 
-  const dismissGameRequest = useCallback(() => {
-    setPendingGameRequest(null);
+  const playGame = useCallback(
+    (targetUserId?: string) => {
+      setGameOver(null);
+      send({ type: "PLAY_GAME", payload: targetUserId ? { targetUserId } : {} });
+    },
+    [send],
+  );
+
+  const acceptGame = useCallback(
+    (gameId: string) => {
+      setGameRequests((prev) => prev.filter((r) => r.gameId !== gameId));
+      send({ type: "ACCEPT_GAME", payload: { gameId } });
+    },
+    [send],
+  );
+
+  const dismissGameRequest = useCallback((gameId: string) => {
+    setGameRequests((prev) => prev.filter((r) => r.gameId !== gameId));
   }, []);
+
+  const cancelSearch = useCallback(() => {
+    send({ type: "CANCEL_SEARCH" });
+    setSearching(null);
+  }, [send]);
 
   const submitAnswer = useCallback(
-    (gameId: string, questionId: string, answer: number) => {
-      if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
-      wsRef.current.send(
-        JSON.stringify({
-          type: "SUBMIT_ANSWER",
-          payload: { gameId, questionId, answer },
-        })
-      );
+    (answer: number) => {
+      if (!game?.question) return;
+      send({
+        type: "SUBMIT_ANSWER",
+        payload: { gameId: game.gameId, questionId: game.question.id, answer },
+      });
     },
-    []
+    [game?.gameId, game?.question, send],
   );
+
+  const leaveGame = useCallback(() => {
+    if (game && !gameOver) send({ type: "LEAVE_GAME", payload: { gameId: game.gameId } });
+  }, [game, gameOver, send]);
 
   const resetGame = useCallback(() => {
-    setCurrentQuestion(null);
-    setOpponent(null);
-    setOpponentSolved(0);
+    setGame(null);
+    setGameOver(null);
   }, []);
 
-  return (
-    <GameSocketContext.Provider
-      value={{
-        status,
-        onlineUsers,
-        pendingGameRequest,
-        isSearching,
-        currentQuestion,
-        opponent,
-        opponentSolved,
-        playGame,
-        dismissGameRequest,
-        submitAnswer,
-        resetGame,
-      }}
-    >
-      {children}
-    </GameSocketContext.Provider>
+  const clearError = useCallback(() => setLastError(null), []);
+
+  const value = useMemo(
+    () => ({
+      status,
+      onlineUsers,
+      gameRequests,
+      searching,
+      game,
+      gameOver,
+      lastError,
+      playGame,
+      acceptGame,
+      dismissGameRequest,
+      cancelSearch,
+      submitAnswer,
+      leaveGame,
+      resetGame,
+      clearError,
+    }),
+    [
+      status,
+      onlineUsers,
+      gameRequests,
+      searching,
+      game,
+      gameOver,
+      lastError,
+      playGame,
+      acceptGame,
+      dismissGameRequest,
+      cancelSearch,
+      submitAnswer,
+      leaveGame,
+      resetGame,
+      clearError,
+    ],
   );
+
+  return <GameSocketContext.Provider value={value}>{children}</GameSocketContext.Provider>;
 }
 
 export const useGameSocket = () => {

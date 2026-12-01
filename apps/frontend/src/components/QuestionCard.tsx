@@ -1,18 +1,18 @@
-import type { WsQuestion } from "@/types/ws";
+import type { PublicQuestion } from "@/types/ws";
 import { cn } from "@/lib/cn";
 
-const SIGN_SYMBOL: Record<WsQuestion["sign"], string> = {
-  PLUS: "+",
-  MINUS: "−",
+const SIGN_SYMBOL: Record<PublicQuestion["sign"], string> = {
+  ADD: "+",
+  SUBTRACT: "−",
   DIVIDE: "÷",
-  MULTIPLICATION: "×",
+  MULTIPLY: "×",
 };
 
 export function QuestionCard({
   question,
   shake,
 }: {
-  question: WsQuestion;
+  question: PublicQuestion;
   shake: boolean;
 }) {
   return (
@@ -22,8 +22,10 @@ export function QuestionCard({
         shake && "animate-shake",
       )}
     >
-      {/* Exact Stacked Arithmetic Layout from Screenshot 2 */}
-      <div className="flex flex-col items-end font-mono font-black tracking-tight text-white text-5xl sm:text-6xl md:text-7xl">
+      <div
+        role="math"
+        aria-label={`${question.operation1} ${SIGN_SYMBOL[question.sign]} ${question.operation2}`}
+        className="flex flex-col items-end font-mono font-black tracking-tight text-white text-5xl sm:text-6xl md:text-7xl">
         <span className="tabular-nums pr-2 leading-tight">
           {question.operation1}
         </span>

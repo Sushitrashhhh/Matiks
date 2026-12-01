@@ -13,7 +13,9 @@
     "./client": "./index.ts"
   },
   "scripts": {
-    "generate": "bunx prisma generate"
+    "generate": "prisma generate",
+    "db:push": "prisma db push",
+    "db:studio": "prisma studio"
   },
   "peerDependencies": {
     "typescript": "^7"

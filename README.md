@@ -6,7 +6,7 @@
 **A real-time competitive math dueling platform built for rapid calculations, rated 1v1 arenas, and brain sprints.**
 
 [![Turborepo](https://img.shields.io/badge/Monorepo-Turborepo-000000?style=for-the-badge&logo=turborepo)](https://turbo.build/)
-[![Next.js](https://img.shields.io/badge/Next.js%2015-000000?style=for-the-badge&logo=next.js&logoColor=white)](https://nextjs.org/)
+[![Next.js](https://img.shields.io/badge/Next.js%2016-000000?style=for-the-badge&logo=next.js&logoColor=white)](https://nextjs.org/)
 [![Bun](https://img.shields.io/badge/Runtime-Bun-fbf0df?style=for-the-badge&logo=bun&logoColor=black)](https://bun.sh/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![Prisma](https://img.shields.io/badge/ORM-Prisma%207-2D3748?style=for-the-badge&logo=prisma&logoColor=white)](https://www.prisma.io/)
@@ -27,8 +27,10 @@
 - **⚡ Real-Time 1v1 Duels**: Instant matchmaking or direct player challenge with live opponent score progress.
 - **🟢 Active Arena Presence**: Live presence indicator showing connected duelists ready to battle in real time.
 - **🔢 Tactile Dynamic Keypad**: Custom high-speed on-screen keypad and physical keyboard support designed for rapid input.
-- **🏆 Ranked ELO & Progression**: Performance rating system that evolves with wins, losses, streaks, and solve times.
-- **🧩 Daily Challenges & Puzzles**: Math Maze and Cross-Math sprints for solo XP and daily rewards.
+- **🏆 Ranked Elo Rating**: Every finished duel updates both players' Elo (K=32, starting at 1200), persisted transactionally.
+- **🏅 Live Leaderboard & Stats**: Global top-10, win rate, rank and recent duel history pulled from real match data.
+- **🛡️ Server-Authoritative & Cheat-Resistant**: Answers never reach the client; the server validates every submission, timer and result.
+- **🔄 Resilient Connections**: Auto-reconnect with backoff and a 10 s grace window to resume a duel after a refresh.
 - **🎨 Cyberpunk Neon Aesthetics**: Sleek dark UI with vibrant green laser lines, fluid glowing accents, and reactive feedback animations.
 
 ---
@@ -122,12 +124,12 @@ Matiks is organized as a unified monorepo powered by **Turborepo** and **Bun**:
 ```
 matiks/
 ├── apps/
-│   ├── frontend/        # Next.js 15 (React 19, Tailwind CSS, App Router)
+│   ├── frontend/        # Next.js 16 (React 19, Tailwind CSS, App Router)
 │   ├── http-backend/    # Express REST API (Auth, Profiles, Ratings)
 │   └── ws-backend/      # Bun WebSocket Server (Matchmaking, Duels, Real-Time Sync)
 ├── packages/
 │   ├── db/              # Prisma 7 client & PostgreSQL schema
-│   ├── common/          # Shared Zod validation schemas & common utilities
+│   ├── common/          # Shared Zod schemas, WS protocol types & game constants
 │   ├── eslint-config/   # Shared ESLint configuration
 │   └── typescript-config/ # Shared tsconfig bases
 └── docs/                # Architecture diagrams & assets
@@ -139,14 +141,51 @@ matiks/
 
 The real-time duel engine in `apps/ws-backend` communicates over WebSockets via JSON messages:
 
+All messages are validated server-side with Zod (`packages/common`). Answers never leave the server.
+
 | Direction | Event Type | Description |
 |---|---|---|
-| **Server → Client** | `ONLINE_USERS` | Broadcasts list of active players in the arena |
-| **Client → Server** | `PLAY_GAME` | Queues player for matchmaking or challenges |
-| **Server → Client** | `GAME_REQUEST` | Incoming 1v1 challenge notification banner |
-| **Server → Client** | `QUESTION` | Delivers current math calculation to duelists |
-| **Client → Server** | `SUBMIT_ANSWER` | Validates answer and triggers next question |
-| **Server → Client** | `OPPONENT_PROGRESS` | Real-time opponent score update in active duel |
+| **Client → Server** | `PLAY_GAME` | Quick match, or direct challenge with `{ targetUserId }` |
+| **Client → Server** | `ACCEPT_GAME` | Accept a specific incoming challenge by `gameId` |
+| **Client → Server** | `CANCEL_SEARCH` | Leave the queue / withdraw a challenge |
+| **Client → Server** | `SUBMIT_ANSWER` | Answer the *current* question (wrong answers incur a 500 ms cooldown) |
+| **Client → Server** | `LEAVE_GAME` | Forfeit the running duel |
+| **Server → Client** | `ONLINE_USERS` | Active players and whether they're in a duel |
+| **Server → Client** | `GAME_REQUEST` / `GAME_REQUEST_CANCELLED` | Incoming challenge (with challenger name) / withdrawn |
+| **Server → Client** | `SEARCHING` / `SEARCH_CANCELLED` | Queue state for the requester |
+| **Server → Client** | `GAME_START` | Opponent, question count and server deadline (`endsAt`) |
+| **Server → Client** | `QUESTION` | Next question (operands + sign, no answer) |
+| **Server → Client** | `ANSWER_RESULT` | Server verdict on the last submission |
+| **Server → Client** | `OPPONENT_PROGRESS` | Live opponent score |
+| **Server → Client** | `GAME_OVER` | Result (`WIN`/`LOSS`/`DRAW`), reason (`COMPLETED`/`TIMEOUT`/`FORFEIT`), new Elo |
+
+Games end when a player solves every question, when the 60 s clock runs out (most solved wins), or on forfeit. A player who disconnects mid-game has 10 s to reconnect and resume before it counts as a forfeit. Finished games, answers and Elo updates are persisted in a single transaction.
+
+---
+
+## 🌐 HTTP API
+
+Base URL: `http://localhost:4000/api/v1`. All responses use the shape `{ message, data }`.
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| `POST` | `/auth/register` | — | Create an account `{ email, password }` (min 6 chars). Returns `{ token, user }` |
+| `POST` | `/auth/login` | — | Log in `{ email, password }`. Returns `{ token, user }` |
+| `GET` | `/auth/me` | Bearer | Profile with `rating`, `stats` (games, wins, losses, draws, rank) and `recentGames` |
+| `GET` | `/leaderboard?limit=10` | — | Top players by rating (max 50) |
+| `GET` | `/health` *(root)* | — | Liveness check |
+
+Auth endpoints are rate-limited (20 requests / 15 min per IP) and return the same error for unknown emails and wrong passwords.
+
+---
+
+## 🛡️ Security & Fair Play
+
+- **No answers on the wire** — clients only receive operands and the sign; the server checks every answer.
+- **Current-question only** — replayed or out-of-order answers are ignored; wrong answers trigger a 500 ms cooldown to stop brute-forcing.
+- **Validated input** — every WebSocket message and request body is parsed with Zod; malformed frames can't crash the server. WS frames are capped at 4 KB, JSON bodies at 10 KB.
+- **Required secrets** — both servers refuse to start without `JWT_SECRET`; set `CORS_ORIGIN` to restrict browser origins in production.
+- **One socket per user** — a new tab replaces the old connection; dead connections are reaped by a 30 s heartbeat.
 
 ---
 
@@ -154,7 +193,7 @@ The real-time duel engine in `apps/ws-backend` communicates over WebSockets via 
 
 ### Prerequisites
 
-- [Bun](https://bun.sh/) (v1.2+)
+- [Bun](https://bun.sh/) (v1.4+)
 - [Docker Desktop](https://www.docker.com/) (for PostgreSQL)
 - [Node.js](https://nodejs.org/) (v20+ recommended)
 
@@ -187,36 +226,24 @@ docker run -d --name matiks-postgres \
 
 ### 3. Configure Environment Variables
 
-Create `.env` files in their respective folders:
+Copy each `.env.example` to `.env` and fill in the values:
 
-#### `packages/db/.env`
-```env
-DATABASE_URL="postgresql://postgres:postgres@localhost:5433/matiks?sslmode=disable"
+```bash
+cp packages/db/.env.example packages/db/.env
+cp apps/http-backend/.env.example apps/http-backend/.env
+cp apps/ws-backend/.env.example apps/ws-backend/.env
+cp apps/frontend/.env.example apps/frontend/.env.local
 ```
 
-#### `apps/http-backend/.env`
-```env
-DATABASE_URL="postgresql://postgres:postgres@localhost:5433/matiks?sslmode=disable"
-JWT_SECRET="supersecret"
-PORT=4000
-```
-
-#### `apps/ws-backend/.env`
-```env
-DATABASE_URL="postgresql://postgres:postgres@localhost:5433/matiks?sslmode=disable"
-JWT_SECRET="supersecret"
-PORT=8080
-```
+`JWT_SECRET` is **required** and must be identical for both backends — the servers refuse to start without it. Generate one with `openssl rand -hex 32`. Point `DATABASE_URL` at your Postgres (e.g. port `5433` if you used the Docker command above).
 
 ---
 
 ### 4. Push Database Schema & Generate Prisma Client
 
 ```bash
-cd packages/db
-bunx prisma db push
-bunx prisma generate
-cd ../..
+bun run db:push
+bun run db:generate
 ```
 
 ---
@@ -234,11 +261,11 @@ Or run each service individually in dedicated terminals:
 ```bash
 # Terminal 1: HTTP API Backend (Port 4000)
 cd apps/http-backend
-bun run --watch index.ts
+bun dev
 
 # Terminal 2: WebSocket Duel Server (Port 8080)
 cd apps/ws-backend
-bun run --watch index.ts
+bun dev
 
 # Terminal 3: Next.js Frontend (Port 3000)
 cd apps/frontend
@@ -249,7 +276,16 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ---
 
-### 6. Inspecting the Database (Prisma Studio)
+### 6. Checks & Tests
+
+```bash
+bun run check-types   # TypeScript across all workspaces
+bun run test          # Game-engine unit tests (bun test)
+```
+
+---
+
+### 7. Inspecting the Database (Prisma Studio)
 
 To explore and manage users, games, and ratings visually:
 
@@ -273,7 +309,7 @@ Open [http://localhost:5555](http://localhost:5555) in your browser.
 
 ## 🛠️ Tech Stack
 
-- **Frontend**: Next.js 15, React 19, TypeScript, Tailwind CSS, Lucide Icons
+- **Frontend**: Next.js 16, React 19, TypeScript, Tailwind CSS 4
 - **Backend API**: Node.js, Express, TypeScript, JWT, bcryptjs
 - **Real-Time Engine**: Bun, WebSockets (`ws`)
 - **Database**: PostgreSQL 16, Prisma 7 ORM

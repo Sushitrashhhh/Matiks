@@ -3,9 +3,13 @@
 import { Button } from "./ui/Button";
 
 export function GameRequestBanner({
+  fromName,
+  direct,
   onAccept,
   onDismiss,
 }: {
+  fromName: string;
+  direct: boolean;
   onAccept: () => void;
   onDismiss: () => void;
 }) {
@@ -30,11 +34,13 @@ export function GameRequestBanner({
               <div className="flex items-center gap-2">
                 <span className="inline-block h-2 w-2 rounded-full bg-accent animate-pulse" />
                 <h4 className="font-mono text-sm font-bold uppercase tracking-wide text-white">
-                  1v1 DUEL CHALLENGE INCOMING!
+                  {direct ? "YOU'VE BEEN CHALLENGED!" : "1v1 DUEL CHALLENGE INCOMING!"}
                 </h4>
               </div>
               <p className="mt-0.5 text-xs text-muted">
-                Another player is waiting in the arena. Accept to enter the duel.
+                <span className="font-bold text-white">{fromName}</span>{" "}
+                {direct ? "wants a 1v1 with you." : "is waiting in the arena."} Accept to enter the
+                duel.
               </p>
             </div>
           </div>
