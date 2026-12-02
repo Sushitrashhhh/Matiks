@@ -8,8 +8,8 @@
     "format": "prettier --write \"**/*.{ts,tsx,md}\"",
     "check-types": "turbo run check-types",
     "test": "turbo run test",
-    "db:generate": "bun --cwd packages/db run generate",
-    "db:push": "bun --cwd packages/db run db:push"
+    "db:generate": "bun run --cwd packages/db generate",
+    "db:push": "bun run --cwd packages/db db:push"
   },
   "devDependencies": {
     "prettier": "3.9.6",
